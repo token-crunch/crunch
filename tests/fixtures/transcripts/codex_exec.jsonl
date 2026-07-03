@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"thread-test-001"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"bash -lc ls","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"bash -lc ls","status":"completed","output":"README.md\n"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Found README.md in the repo root."}}
+{"type":"turn.completed","usage":{"input_tokens":18240,"cached_input_tokens":9216,"output_tokens":186,"cache_write_tokens":0}}

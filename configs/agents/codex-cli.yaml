@@ -1,0 +1,12 @@
+schema_version: 1
+name: codex-cli
+kind: codex_cli
+models:
+  - gpt-5.3-codex
+env_passthrough:
+  - OPENAI_API_KEY
+api_endpoints:
+  - api.openai.com
+  - chatgpt.com
+extra:
+  cli_version: "0.77.0"
