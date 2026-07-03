@@ -49,3 +49,7 @@ class UnknownAgentKindError(CrunchError):
 
 class WorkspaceError(CrunchError):
     """Git workspace materialization or manipulation failed."""
+
+
+class SecretLeakError(CrunchError):
+    """Export bundle still contains a detectable secret."""

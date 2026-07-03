@@ -17,10 +17,12 @@ from crunch.dockerio import DockerClient
 from crunch.errors import (
     ConfigError,
     CrunchError,
+    SecretLeakError,
     TaskValidationError,
     UnknownAgentKindError,
     WaveStateError,
 )
+from crunch.export import export_wave
 from crunch.matrix import (
     MatrixCell,
     MatrixSpec,
@@ -386,6 +388,35 @@ def report_command(
     markdown = render_markdown(cell_aggregates, per_task_rows(records), hygiene)
     (out / "report.md").write_text(markdown, encoding="utf-8")
     render_all_charts(cell_aggregates, out)
+
+
+@wave_app.command("export")
+def wave_export(
+    wave_id: str,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Output directory for the disclosure bundle."),
+    ],
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Build a disclosure bundle for a retired wave."""
+    cfg = load_config(config or _default_config_path())
+    try:
+        with ResultsStore(cfg.db_path) as store:
+            store.init_schema()
+            bundle_root = export_wave(wave_id, cfg, store, out)
+    except SecretLeakError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    except WaveStateError as exc:
+        typer.echo(str(exc), err=True)
+        if "freeze hash verification failed" in str(exc):
+            raise typer.Exit(3) from exc
+        raise typer.Exit(2) from exc
+    typer.echo(str(bundle_root))
 
 
 @wave_app.command("retire")
