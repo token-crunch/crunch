@@ -52,6 +52,10 @@ class DockerClient:
         result = self._run(["image", "inspect", tag], check=False)
         return result.returncode == 0
 
+    def version(self) -> subprocess.CompletedProcess[bytes]:
+        """Run ``docker version`` to verify the daemon is reachable."""
+        return self._run(["version"], check=False)
+
     def build_image(self, context_dir: Path, tag: str, dockerfile: Path | None = None) -> None:
         argv = ["build", "-t", tag]
         if dockerfile is not None:

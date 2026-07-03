@@ -14,6 +14,7 @@ from crunch.agents.base import AgentConfig, load_agent_config
 from crunch.agents.registry import get_adapter
 from crunch.config import HarnessConfig, load_config
 from crunch.dockerio import DockerClient
+from crunch.doctor import run_doctor
 from crunch.errors import (
     ConfigError,
     CrunchError,
@@ -77,6 +78,46 @@ def task_validate(task_dir: Path) -> None:
         for error in errors:
             typer.echo(error)
         raise typer.Exit(3)
+
+
+@task_app.command("flag")
+def task_flag(
+    wave_id: str,
+    task_id: str,
+    reason: Annotated[str, typer.Option("--reason", help="Reason the task is flagged.")],
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Manually flag a task so it is excluded from reports."""
+    cfg = load_config(config or _default_config_path())
+    with ResultsStore(cfg.db_path) as store:
+        store.init_schema()
+        if not store.task_exists(wave_id, task_id):
+            typer.echo(f"unknown task: {wave_id}/{task_id}", err=True)
+            raise typer.Exit(2)
+        store.flag_task(wave_id, task_id, reason)
+
+
+@app.command("doctor")
+def doctor_command(
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Run preflight diagnostics for docker, paths, DB, env vars, and pricing."""
+    cfg = load_config(config or _default_config_path())
+    checks = run_doctor(cfg, DockerClient(cfg.docker_binary))
+    failed = False
+    for check in checks:
+        status = "ok" if check.ok else "FAIL"
+        typer.echo(f"{status} {check.name} {check.detail}")
+        if not check.ok:
+            failed = True
+    if failed:
+        raise typer.Exit(5)
 
 
 @wave_app.command("create")

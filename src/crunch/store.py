@@ -236,6 +236,13 @@ class ResultsStore:
         )
         self._conn.commit()
 
+    def task_exists(self, wave_id: str, task_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM tasks WHERE wave_id = ? AND task_id = ?",
+            (wave_id, task_id),
+        ).fetchone()
+        return row is not None
+
     def flagged_tasks(self, wave_id: str) -> list[tuple[str, str]]:
         rows = self._conn.execute(
             "SELECT task_id, flag_reason FROM tasks WHERE wave_id = ? AND flagged = 1",
