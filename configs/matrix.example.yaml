@@ -1,0 +1,14 @@
+schema_version: 1
+wave: wave-001                # must be a frozen wave
+tasks: all                    # "all" or an explicit list: [fix-cache-eviction, add-retry]
+agents:                       # (agent, model) pairs; each model must be in the agent's
+  - agent: claude-code        #   config `models` list AND in pricing.yaml
+    model: claude-sonnet-4-6
+  - agent: codex-cli
+    model: gpt-5.3-codex
+  - agent: opencode
+    model: "deepseek/deepseek-v3.2"
+strategies: [none, agents_md, skills]   # first-class matrix dimension (§7)
+runs_per_cell: 5              # N repeats per cell → variance reporting
+limit_overrides:              # optional; may only LOWER task limits, else exit 2
+  budget_usd: 3.00

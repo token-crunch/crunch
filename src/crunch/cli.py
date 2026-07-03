@@ -10,12 +10,27 @@ from typing import Annotated
 import typer
 
 from crunch import __version__
-from crunch.agents.base import load_agent_config
+from crunch.agents.base import AgentConfig, load_agent_config
 from crunch.agents.registry import get_adapter
-from crunch.config import load_config
+from crunch.config import HarnessConfig, load_config
 from crunch.dockerio import DockerClient
-from crunch.errors import CrunchError, TaskValidationError, UnknownAgentKindError, WaveStateError
+from crunch.errors import (
+    ConfigError,
+    CrunchError,
+    TaskValidationError,
+    UnknownAgentKindError,
+    WaveStateError,
+)
+from crunch.matrix import (
+    MatrixCell,
+    MatrixSpec,
+    MatrixSummary,
+    expand_matrix,
+    load_matrix,
+    run_matrix,
+)
 from crunch.models import ContextStrategy, RunKey, RunRecord, RunStatus, WaveStatus
+from crunch.pricing import load_pricing
 from crunch.report.tables import aggregate, per_task_rows, render_markdown
 from crunch.runner import RunRequest, execute_run
 from crunch.store import ResultsStore
@@ -26,9 +41,11 @@ app = typer.Typer(no_args_is_help=True)
 db_app = typer.Typer(no_args_is_help=True)
 task_app = typer.Typer(no_args_is_help=True)
 wave_app = typer.Typer(no_args_is_help=True)
+matrix_app = typer.Typer(no_args_is_help=True)
 app.add_typer(db_app, name="db")
 app.add_typer(task_app, name="task")
 app.add_typer(wave_app, name="wave")
+app.add_typer(matrix_app, name="matrix")
 
 
 def _default_config_path() -> Path:
@@ -99,6 +116,99 @@ def wave_freeze(
             typer.echo(error)
         raise typer.Exit(3) from exc
     typer.echo(freeze_hash)
+
+
+def _matrix_agent_configs(
+    agents_dir: Path, spec_agents: tuple[tuple[str, str], ...]
+) -> dict[str, AgentConfig]:
+    configs: dict[str, AgentConfig] = {}
+    for agent_name, _model in spec_agents:
+        if agent_name in configs:
+            continue
+        configs[agent_name] = load_agent_config(agents_dir / f"{agent_name}.yaml")
+    return configs
+
+
+def _echo_matrix_plan(cells: list[MatrixCell]) -> None:
+    for cell in cells:
+        typer.echo(
+            f"{cell.task_id} {cell.agent} {cell.model} {cell.strategy.value} {cell.run_index}"
+        )
+
+
+def _execute_matrix_cli(
+    spec: MatrixSpec,
+    cfg: HarnessConfig,
+    *,
+    resume: bool,
+) -> MatrixSummary:
+    try:
+        with ResultsStore(cfg.db_path) as store:
+            store.init_schema()
+            return run_matrix(
+                spec,
+                cfg,
+                store,
+                DockerClient(cfg.docker_binary),
+                resume=resume,
+                dry_run=False,
+                sleep=time.sleep,
+            )
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    except TaskValidationError as exc:
+        for error in exc.errors:
+            typer.echo(error)
+        raise typer.Exit(3) from exc
+    except CrunchError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+
+@matrix_app.command("run")
+def matrix_run(
+    matrix_yaml: Path,
+    resume: Annotated[
+        bool,
+        typer.Option("--resume", help="Skip cells with a valid stored run."),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Expand and validate only; print the cell plan."),
+    ] = False,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Expand, validate, and execute a run matrix sequentially."""
+    cfg = load_config(config or _default_config_path())
+    try:
+        spec = load_matrix(matrix_yaml)
+        wave_dir = cfg.waves_dir / spec.wave
+        agent_configs = _matrix_agent_configs(cfg.agents_dir, spec.agents)
+        pricing = load_pricing(cfg.pricing_file)
+        cells = expand_matrix(spec, wave_dir, agent_configs, pricing)
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    except TaskValidationError as exc:
+        for error in exc.errors:
+            typer.echo(error)
+        raise typer.Exit(3) from exc
+
+    if dry_run:
+        _echo_matrix_plan(cells)
+        return
+
+    summary = _execute_matrix_cli(spec, cfg, resume=resume)
+
+    typer.echo(
+        f"matrix complete: total={summary.total} executed={summary.executed} "
+        f"skipped={summary.skipped} passed={summary.passed} failed={summary.failed} "
+        f"infra_error={summary.infra_error}"
+    )
 
 
 @app.command("run")
