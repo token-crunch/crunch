@@ -1,5 +1,40 @@
 schema_version: 1
 models:
+  claude-sonnet-4-6:
+    input_per_mtok: 3.00
+    output_per_mtok: 15.00
+    cache_read_per_mtok: 0.30
+    cache_write_per_mtok: 3.75
+  claude-opus-4-8:
+    input_per_mtok: 15.00
+    output_per_mtok: 75.00
+    cache_read_per_mtok: 1.50
+    cache_write_per_mtok: 18.75
+  gpt-5.3-codex:
+    input_per_mtok: 2.50
+    output_per_mtok: 10.00
+    cache_read_per_mtok: 0.25
+    cache_write_per_mtok: 2.50
+  "deepseek/deepseek-v3.2":
+    input_per_mtok: 0.25
+    output_per_mtok: 0.85
+    cache_read_per_mtok: 0.025
+    cache_write_per_mtok: 0.25
+  "zhipu/glm-5":
+    input_per_mtok: 0.50
+    output_per_mtok: 1.50
+    cache_read_per_mtok: 0.05
+    cache_write_per_mtok: 0.50
+  "moonshot/kimi-k2.5":
+    input_per_mtok: 0.40
+    output_per_mtok: 1.20
+    cache_read_per_mtok: 0.04
+    cache_write_per_mtok: 0.40
+  "qwen/qwen3-coder-plus":
+    input_per_mtok: 0.35
+    output_per_mtok: 1.05
+    cache_read_per_mtok: 0.035
+    cache_write_per_mtok: 0.35
   echo-1:
     input_per_mtok: 0.0
     output_per_mtok: 0.0
