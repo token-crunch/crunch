@@ -1,0 +1,18 @@
+schema_version: 1
+task_id: valid-minimal
+title: "Minimal valid task"
+repo:
+  tarball: repo.tar.gz
+  tarball_sha256: "f0374ef208b628a4f48e494510582edc32840e940364b1f2c393b7376f9af857"
+prompt_file: prompt.md
+environment:
+  dockerfile: environment/Dockerfile
+verifier:
+  entrypoint: verifier/verify.sh
+  timeout_seconds: 300
+  partial_credit: false
+limits:
+  wall_clock_seconds: 300
+  max_turns: 5
+  budget_usd: 0.10
+tags: [test]

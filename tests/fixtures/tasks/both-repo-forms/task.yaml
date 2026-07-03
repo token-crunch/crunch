@@ -1,0 +1,20 @@
+schema_version: 1
+task_id: both-repo-forms
+title: "Both repo forms"
+repo:
+  git_url: "https://example.com/repo.git"
+  commit: "8f3a1c2d9e4b5a6f7c8d9e0f1a2b3c4d5e6f7a8b"
+  tarball: repo.tar.gz
+  tarball_sha256: "ab12"
+prompt_file: prompt.md
+environment:
+  dockerfile: environment/Dockerfile
+verifier:
+  entrypoint: verifier/verify.sh
+  timeout_seconds: 300
+  partial_credit: false
+limits:
+  wall_clock_seconds: 300
+  max_turns: 5
+  budget_usd: 0.10
+tags: [test]
