@@ -21,6 +21,22 @@ class Mount:
     read_only: bool = False
 
 
+def _selinux_enabled() -> bool:
+    return Path("/sys/fs/selinux/enforce").exists()
+
+
+def _mount_spec(mount: Mount) -> str:
+    options: list[str] = []
+    if mount.read_only:
+        options.append("ro")
+    if _selinux_enabled():
+        options.append("z")
+    spec = f"{mount.source}:{mount.target}"
+    if options:
+        spec += ":" + ",".join(options)
+    return spec
+
+
 @dataclass(frozen=True, slots=True)
 class DockerRunResult:
     exit_code: int
@@ -55,6 +71,15 @@ class DockerClient:
     def remove_network(self, name: str) -> None:
         self._run(["network", "rm", name], check=False)
 
+    def container_running(self, name: str) -> bool:
+        result = self._run(
+            ["inspect", "-f", "{{.State.Running}}", name],
+            check=False,
+        )
+        if result.returncode != 0:
+            return False
+        return result.stdout.decode("utf-8").strip().lower() == "true"
+
     def container_ip(self, name: str, network: str) -> str:
         result = self._run_checked(
             [
@@ -79,6 +104,7 @@ class DockerClient:
         mounts: Sequence[Mount] = (),
         env: Mapping[str, str] | None = None,
         network: str | None = None,
+        additional_networks: Sequence[str] = (),
         workdir: str | None = None,
         memory: str | None = None,
         cpus: float | None = None,
@@ -94,6 +120,7 @@ class DockerClient:
             name=name,
             mounts=mounts,
             network=network,
+            additional_networks=additional_networks,
             workdir=workdir,
             memory=memory,
             cpus=cpus,
@@ -189,6 +216,7 @@ class DockerClient:
         name: str,
         mounts: Sequence[Mount],
         network: str | None,
+        additional_networks: Sequence[str] = (),
         workdir: str | None,
         memory: str | None,
         cpus: float | None,
@@ -199,11 +227,10 @@ class DockerClient:
         if detach:
             argv.append("--detach")
         argv.extend(["--network", "none" if network is None else network])
+        for extra_network in additional_networks:
+            argv.extend(["--network", extra_network])
         for mount in mounts:
-            spec = f"{mount.source}:{mount.target}"
-            if mount.read_only:
-                spec += ":ro"
-            argv.extend(["-v", spec])
+            argv.extend(["-v", _mount_spec(mount)])
         if workdir is not None:
             argv.extend(["--workdir", workdir])
         if memory is not None:

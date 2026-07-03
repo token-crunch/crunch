@@ -74,7 +74,7 @@ def test_run_container_argv(tmp_path: Path) -> None:
     assert "--network" in argv
     assert argv[argv.index("--network") + 1] == "none"
     mount = argv[argv.index("-v") + 1]
-    assert mount.endswith(":/workspace:ro")
+    assert mount.endswith(":/workspace:ro") or mount.endswith(":/workspace:ro,z")
     assert argv[argv.index("--workdir") + 1] == "/workspace"
     assert argv[argv.index("--memory") + 1] == "8g"
     assert argv[argv.index("--cpus") + 1] == "4.0"

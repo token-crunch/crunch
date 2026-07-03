@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import shutil
 from pathlib import Path
 
 import pytest
 
-from crunch.agents.base import load_agent_config
+from crunch.agents.base import AgentAdapter, load_agent_config
 from crunch.agents.registry import get_adapter
 from crunch.contextinject import inject_context
 from crunch.errors import TaskValidationError
@@ -25,6 +24,10 @@ from crunch.workspace import compute_diff, materialize_workspace
 FIXTURES = Path(__file__).parent / "fixtures" / "tasks"
 VALID = FIXTURES / "valid-minimal"
 ECHO_CONFIG = Path("configs/agents/echo.yaml")
+
+
+def _echo_adapter() -> AgentAdapter:
+    return get_adapter(load_agent_config(ECHO_CONFIG))
 
 
 def _base_task(task_dir: Path, context: ContextArtifacts) -> Task:
@@ -61,25 +64,19 @@ def _workspace(tmp_path: Path) -> Path:
     return ws
 
 
-def _adapter() -> object:
-    return get_adapter(load_agent_config(ECHO_CONFIG))
-
-
 def test_none_injects_nothing(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
-    before = hashlib.sha256(ws.read_bytes() if ws.is_file() else b"").hexdigest()
     tree_before = _tree_digest(ws)
 
     created = inject_context(
         _base_task(tmp_path / "task", ContextArtifacts(None, None, None)),
         ContextStrategy.NONE,
         ws,
-        _adapter(),  # type: ignore[arg-type]
+        _echo_adapter(),
     )
 
     assert created == ()
     assert _tree_digest(ws) == tree_before
-    del before
 
 
 def _tree_digest(root: Path) -> str:
@@ -102,10 +99,12 @@ def test_agents_md_content_and_commit(tmp_path: Path) -> None:
     (task_dir / "verifier" / "verify.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     (task_dir / "prompt.md").write_text("prompt\n", encoding="utf-8")
 
-    task = _base_task(task_dir, ContextArtifacts(agents_md=agents_md, skills_dir=None, okf_dir=None))
+    task = _base_task(
+        task_dir, ContextArtifacts(agents_md=agents_md, skills_dir=None, okf_dir=None)
+    )
     ws = _workspace(tmp_path)
 
-    created = inject_context(task, ContextStrategy.AGENTS_MD, ws, _adapter())  # type: ignore[arg-type]
+    created = inject_context(task, ContextStrategy.AGENTS_MD, ws, _echo_adapter())
 
     dest = ws / "AGENTS.md"
     assert created == (dest.resolve(),)
@@ -132,7 +131,7 @@ def test_skills_tree_copied(tmp_path: Path) -> None:
     )
     ws = _workspace(tmp_path)
 
-    created = inject_context(task, ContextStrategy.SKILLS, ws, _adapter())  # type: ignore[arg-type]
+    created = inject_context(task, ContextStrategy.SKILLS, ws, _echo_adapter())
 
     dest_root = ws / ".agents" / "skills"
     assert created == (dest_root.resolve(),)
@@ -145,7 +144,7 @@ def test_okf_pointer_generated(tmp_path: Path) -> None:
     task_dir = tmp_path / "okf-task"
     task_dir.mkdir()
     okf_src = task_dir / "context" / "okf"
-    okf_src.mkdir()
+    okf_src.mkdir(parents=True)
     (okf_src / "bundle.json").write_text('{"version": 1}\n', encoding="utf-8")
     (task_dir / "verifier").mkdir()
     (task_dir / "verifier" / "verify.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -157,7 +156,7 @@ def test_okf_pointer_generated(tmp_path: Path) -> None:
     )
     ws = _workspace(tmp_path)
 
-    created = inject_context(task, ContextStrategy.OKF, ws, _adapter())  # type: ignore[arg-type]
+    created = inject_context(task, ContextStrategy.OKF, ws, _echo_adapter())
 
     okf_dest = ws / "okf"
     agents_dest = ws / "AGENTS.md"
@@ -183,7 +182,7 @@ def test_missing_artifact_raises(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
 
     with pytest.raises(TaskValidationError) as exc_info:
-        inject_context(task, ContextStrategy.SKILLS, ws, _adapter())  # type: ignore[arg-type]
+        inject_context(task, ContextStrategy.SKILLS, ws, _echo_adapter())
 
     message = str(exc_info.value)
     assert task.task_id in message

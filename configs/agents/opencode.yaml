@@ -1,0 +1,17 @@
+schema_version: 1
+name: opencode
+kind: opencode
+models:
+  - deepseek/deepseek-v3.2
+  - zhipu/glm-5
+  - moonshot/kimi-k2.5
+  - qwen/qwen3-coder-plus
+env_passthrough:
+  - OPENROUTER_API_KEY
+  - FIREWORKS_API_KEY
+api_endpoints:
+  - openrouter.ai
+  - api.fireworks.ai
+extra:
+  cli_version: "1.0.223"
+  provider: openrouter

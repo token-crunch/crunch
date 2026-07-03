@@ -1,0 +1,4 @@
+{"type":"step_start","timestamp":1767036059338,"sessionID":"ses_test01","part":{"id":"prt_1","type":"step-start","snapshot":"abc123"}}
+{"type":"tool_use","timestamp":1767036061199,"sessionID":"ses_test01","part":{"tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"file.txt\n","title":"List files"}}}
+{"type":"text","timestamp":1767036064268,"sessionID":"ses_test01","part":{"type":"text","text":"Found file.txt in the workspace."}}
+{"type":"step_finish","timestamp":1767036064273,"sessionID":"ses_test01","part":{"type":"step-finish","reason":"stop","cost":0.0025,"tokens":{"input":450,"output":22,"reasoning":0,"cache":{"read":1200,"write":50}}}}

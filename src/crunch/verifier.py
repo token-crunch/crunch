@@ -116,9 +116,7 @@ def _run_once(
     return outcome
 
 
-def _interpret_result(
-    task: Task, run_result: DockerRunResult, verifier_out: Path
-) -> _RunOutcome:
+def _interpret_result(task: Task, run_result: DockerRunResult, verifier_out: Path) -> _RunOutcome:
     if run_result.timed_out:
         raise VerifierError("verifier timed out")
     if run_result.exit_code not in (0, 1):
