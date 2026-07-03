@@ -1,0 +1,8 @@
+schema_version: 1
+name: echo
+kind: echo
+models:
+  - echo-1
+env_passthrough: []
+api_endpoints: []
+extra: {}

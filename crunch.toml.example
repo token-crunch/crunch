@@ -1,0 +1,22 @@
+schema_version = 1
+
+[paths]
+waves_dir     = "~/crunch-data/waves"    # private wave content (never in the public repo)
+runs_dir      = "~/crunch-data/runs"     # per-run artifacts (§10.2)
+db_path       = "~/crunch-data/results.db"
+git_cache_dir = "~/crunch-data/git-cache"  # host-side mirror clones of base repos
+agents_dir    = "configs/agents"         # agent config YAMLs
+pricing_file  = "configs/pricing.yaml"
+
+[docker]
+binary        = "docker"                 # or "podman" if CLI-compatible; unsupported officially
+memory        = "8g"                     # agent container memory cap
+cpus          = 4.0                      # agent container CPU cap
+pids_limit    = 4096
+
+[retry]                                  # infra failures only (§18)
+max_infra_retries = 2                    # attempts = 1 + retries
+backoff_seconds   = 30                   # base for exponential backoff: 30, 60
+
+[artifacts]
+keep_workspace_tarball = true            # §8.1 DECISION
