@@ -3,21 +3,32 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from crunch import __version__
+from crunch.agents.base import load_agent_config
+from crunch.agents.registry import get_adapter
 from crunch.config import load_config
+from crunch.dockerio import DockerClient
+from crunch.errors import CrunchError, TaskValidationError, UnknownAgentKindError, WaveStateError
+from crunch.models import ContextStrategy, RunKey, RunRecord, RunStatus, WaveStatus
+from crunch.report.tables import aggregate, per_task_rows, render_markdown
+from crunch.runner import RunRequest, execute_run
 from crunch.store import ResultsStore
-from crunch.taskspec import validate_task_dir
+from crunch.taskspec import load_task, validate_task_dir
+from crunch.wave import create_wave, freeze_wave
 
 app = typer.Typer(no_args_is_help=True)
 db_app = typer.Typer(no_args_is_help=True)
 task_app = typer.Typer(no_args_is_help=True)
+wave_app = typer.Typer(no_args_is_help=True)
 app.add_typer(db_app, name="db")
 app.add_typer(task_app, name="task")
+app.add_typer(wave_app, name="wave")
 
 
 def _default_config_path() -> Path:
@@ -46,6 +57,241 @@ def task_validate(task_dir: Path) -> None:
         for error in errors:
             typer.echo(error)
         raise typer.Exit(3)
+
+
+@wave_app.command("create")
+def wave_create(
+    wave_id: str,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Scaffold a draft wave directory and insert a database row."""
+    cfg = load_config(config or _default_config_path())
+    try:
+        with ResultsStore(cfg.db_path) as store:
+            store.init_schema()
+            wave_dir = create_wave(wave_id, cfg.waves_dir, store)
+    except WaveStateError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(str(wave_dir))
+
+
+@wave_app.command("freeze")
+def wave_freeze(
+    wave_id: str,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Validate tasks, snapshot pricing, and freeze a wave."""
+    cfg = load_config(config or _default_config_path())
+    wave_dir = cfg.waves_dir / wave_id
+    try:
+        with ResultsStore(cfg.db_path) as store:
+            store.init_schema()
+            freeze_hash = freeze_wave(wave_dir, cfg.pricing_file, store)
+    except TaskValidationError as exc:
+        for error in exc.errors:
+            typer.echo(error)
+        raise typer.Exit(3) from exc
+    typer.echo(freeze_hash)
+
+
+@app.command("run")
+def run_command(
+    wave: Annotated[str, typer.Option("--wave", help="Wave id to run against.")],
+    task: Annotated[str, typer.Option("--task", help="Task id within the wave.")],
+    agent: Annotated[str, typer.Option("--agent", help="Agent config name.")],
+    model: Annotated[str, typer.Option("--model", help="Model id for the agent.")],
+    strategy: Annotated[
+        ContextStrategy,
+        typer.Option("--strategy", help="Context injection strategy."),
+    ],
+    run_index: Annotated[
+        int,
+        typer.Option("--run-index", help="Repeat index within the matrix cell."),
+    ] = 0,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Execute one run end-to-end against a frozen wave."""
+    cfg = load_config(config or _default_config_path())
+    agent_config_path = cfg.agents_dir / f"{agent}.yaml"
+    try:
+        agent_config = load_agent_config(agent_config_path)
+        get_adapter(agent_config)
+        task_obj = load_task(cfg.waves_dir / wave / "tasks" / task)
+        request = RunRequest(
+            task=task_obj,
+            agent_config=agent_config,
+            model=model,
+            strategy=strategy,
+            run_index=run_index,
+            limits=task_obj.limits,
+        )
+        with ResultsStore(cfg.db_path) as store:
+            store.init_schema()
+            record = execute_run(
+                request,
+                wave,
+                cfg,
+                store,
+                DockerClient(cfg.docker_binary),
+                sleep=time.sleep,
+            )
+    except UnknownAgentKindError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    except WaveStateError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(3) from exc
+    except CrunchError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    if record.status == RunStatus.INFRA_ERROR:
+        typer.echo(f"{record.status.value} {record.run_dir}", err=True)
+        raise typer.Exit(4)
+    typer.echo(f"{record.status.value} {record.run_dir}")
+
+
+def _run_key(record: RunRecord) -> RunKey:
+    return RunKey(
+        wave_id=record.wave_id,
+        task_id=record.task_id,
+        agent=record.agent,
+        model=record.model,
+        context_strategy=record.context_strategy,
+        run_index=record.run_index,
+        harness_version=record.harness_version,
+    )
+
+
+def _latest_runs(records: list[RunRecord]) -> list[RunRecord]:
+    by_key: dict[RunKey, RunRecord] = {}
+    for record in records:
+        key = _run_key(record)
+        current = by_key.get(key)
+        if current is None or record.attempt > current.attempt:
+            by_key[key] = record
+    return list(by_key.values())
+
+
+def _hygiene_counts(
+    store: ResultsStore,
+    *,
+    waves: tuple[str, ...],
+    agents: tuple[str, ...],
+    models: tuple[str, ...],
+    strategies: tuple[ContextStrategy, ...],
+) -> dict[str, int]:
+    all_runs = store.query_runs(
+        waves=waves,
+        agents=agents,
+        models=models,
+        strategies=strategies,
+    )
+    latest = _latest_runs(all_runs)
+    flagged_pairs = {
+        (wave_id, task_id)
+        for wave_id in {record.wave_id for record in latest} | set(waves)
+        for task_id, _reason in store.flagged_tasks(wave_id)
+    }
+    excluded = [
+        record for record in latest if (record.wave_id, record.task_id) not in flagged_pairs
+    ]
+    infra_error_runs = sum(1 for record in excluded if record.status == RunStatus.INFRA_ERROR)
+    needs_review_runs = sum(1 for record in excluded if record.status == RunStatus.NEEDS_REVIEW)
+    wave_ids = waves or tuple({record.wave_id for record in all_runs})
+    flagged_tasks = sum(len(store.flagged_tasks(wave_id)) for wave_id in wave_ids)
+    return {
+        "infra_error_runs": infra_error_runs,
+        "needs_review_runs": needs_review_runs,
+        "flagged_tasks": flagged_tasks,
+    }
+
+
+@app.command("report")
+def report_command(
+    out: Annotated[Path, typer.Option("--out", help="Output directory for report artifacts.")],
+    waves: Annotated[
+        list[str] | None,
+        typer.Option("--wave", help="Filter to wave id (repeatable)."),
+    ] = None,
+    agents: Annotated[
+        list[str] | None,
+        typer.Option("--agent", help="Filter to agent (repeatable)."),
+    ] = None,
+    models: Annotated[
+        list[str] | None,
+        typer.Option("--model", help="Filter to model (repeatable)."),
+    ] = None,
+    strategies: Annotated[
+        list[ContextStrategy] | None,
+        typer.Option("--strategy", help="Filter to context strategy (repeatable)."),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Generate a Markdown report from stored run results."""
+    cfg = load_config(config or _default_config_path())
+    wave_filter = tuple(waves or ())
+    agent_filter = tuple(agents or ())
+    model_filter = tuple(models or ())
+    strategy_filter = tuple(strategies or ())
+    with ResultsStore(cfg.db_path) as store:
+        store.init_schema()
+        matching = store.query_runs(
+            waves=wave_filter,
+            agents=agent_filter,
+            models=model_filter,
+            strategies=strategy_filter,
+        )
+        if not matching:
+            typer.echo("no runs match filters", err=True)
+            raise typer.Exit(2)
+        records = store.counted_runs(
+            waves=wave_filter,
+            agents=agent_filter,
+            models=model_filter,
+            strategies=strategy_filter,
+        )
+        hygiene = _hygiene_counts(
+            store,
+            waves=wave_filter,
+            agents=agent_filter,
+            models=model_filter,
+            strategies=strategy_filter,
+        )
+    out.mkdir(parents=True, exist_ok=True)
+    markdown = render_markdown(aggregate(records), per_task_rows(records), hygiene)
+    (out / "report.md").write_text(markdown, encoding="utf-8")
+
+
+@wave_app.command("retire")
+def wave_retire(
+    wave_id: str,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to crunch.toml."),
+    ] = None,
+) -> None:
+    """Transition a frozen wave to retired."""
+    cfg = load_config(config or _default_config_path())
+    try:
+        with ResultsStore(cfg.db_path) as store:
+            store.init_schema()
+            store.set_wave_status(wave_id, WaveStatus.RETIRED)
+    except WaveStateError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
 
 
 def _version_callback(value: bool) -> None:
