@@ -33,9 +33,16 @@ def render_filter_file(allowed_domains: Sequence[str]) -> str:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
+def _extra_hosts_for_domains(
+    allowed_domains: Sequence[str],
+    docker: DockerClient,
+) -> tuple[str, ...]:
+    return tuple(f"{domain}:{docker.resolve_domain_ipv4(domain)}" for domain in allowed_domains)
+
+
 def render_tinyproxy_conf(filter_path: str) -> str:
     """Render tinyproxy configuration for the crunch sidecar."""
-    return f"Port 8888\nFilterDefaultDeny Yes\nFilter {filter_path}\nConnectPort 443\n"
+    return f'Port 8888\nFilterDefaultDeny Yes\nFilter "{filter_path}"\nConnectPort 443\n'
 
 
 def _proxy_image_context() -> tuple[Path, Path]:
@@ -56,6 +63,8 @@ def start_proxy(
 
     network = f"crunch-net-{run_id}"
     container = f"crunch-proxy-{run_id}"
+    docker.remove_container(container)
+    docker.remove_network(network)
     docker.create_network(network, internal=True)
 
     scratch_dir.mkdir(parents=True, exist_ok=True)
@@ -76,8 +85,9 @@ def start_proxy(
             Mount(source=conf_host_path, target="/etc/crunch/tinyproxy.conf", read_only=True),
             Mount(source=filter_host_path, target=filter_mount_path, read_only=True),
         ],
-        network=network,
-        additional_networks=("bridge",),
+        network="bridge",
+        additional_networks=(network,),
+        extra_hosts=_extra_hosts_for_domains(allowed_domains, docker),
         detach=True,
     )
 

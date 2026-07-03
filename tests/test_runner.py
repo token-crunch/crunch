@@ -101,8 +101,18 @@ class FakeDockerClient(DockerClient):
         stdout_path: Path | None = None,
         stderr_path: Path | None = None,
         detach: bool = False,
+        extra_hosts: Sequence[str] = (),
     ) -> DockerRunResult:
-        del workdir, memory, cpus, pids_limit, timeout_seconds, detach, additional_networks
+        del (
+            workdir,
+            memory,
+            cpus,
+            pids_limit,
+            timeout_seconds,
+            detach,
+            additional_networks,
+            extra_hosts,
+        )
         if self.run_container_raises is not None:
             raise self.run_container_raises
         self.calls.append(f"run:{name}:{image}")

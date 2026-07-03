@@ -47,6 +47,22 @@ class DockerRunResult:
 class DockerClient:
     def __init__(self, binary: str = "docker") -> None:
         self._binary = binary
+        self._egress_network: str | None = None
+
+    def _egress_network_name(self) -> str:
+        if self._egress_network is None:
+            for candidate in ("bridge", "podman"):
+                if self._run(["network", "inspect", candidate], check=False).returncode == 0:
+                    self._egress_network = candidate
+                    break
+            else:
+                self._egress_network = "bridge"
+        return self._egress_network
+
+    def _resolve_network_name(self, name: str) -> str:
+        if name == "bridge":
+            return self._egress_network_name()
+        return name
 
     def image_exists(self, tag: str) -> bool:
         result = self._run(["image", "inspect", tag], check=False)
@@ -66,14 +82,40 @@ class DockerClient:
     def pull_image(self, ref: str) -> None:
         self._run_checked(["pull", ref])
 
+    def resolve_domain_ipv4(self, domain: str) -> str:
+        """Resolve a domain to an IPv4 address using the container runtime DNS."""
+        result = self._run(
+            [
+                "run",
+                "--rm",
+                "--network",
+                self._egress_network_name(),
+                "alpine:3.20",
+                "sh",
+                "-c",
+                (
+                    f"nslookup {domain} 2>/dev/null | "
+                    "awk '/^Name: / {name=$2} /^Address: / && $2 !~ /:/ {print $2; exit}'"
+                ),
+            ],
+            check=False,
+        )
+        ip = result.stdout.decode("utf-8", errors="replace").strip().splitlines()
+        if result.returncode == 0 and ip and ip[0]:
+            return ip[0]
+        stderr = result.stderr.decode("utf-8", errors="replace").strip()
+        msg = f"could not resolve domain {domain!r}: {stderr or 'lookup failed'}"
+        raise DockerError(msg)
+
     def create_network(self, name: str, *, internal: bool) -> None:
+        self.remove_network(name)
         argv = ["network", "create", name]
         if internal:
             argv.insert(2, "--internal")
         self._run_checked(argv)
 
     def remove_network(self, name: str) -> None:
-        self._run(["network", "rm", name], check=False)
+        self._run(["network", "rm", "-f", name], check=False)
 
     def container_logs(self, name: str) -> str:
         """Return accumulated stdout/stderr from a container."""
@@ -124,6 +166,7 @@ class DockerClient:
         stdout_path: Path | None = None,
         stderr_path: Path | None = None,
         detach: bool = False,
+        extra_hosts: Sequence[str] = (),
     ) -> DockerRunResult:
         argv = self._build_run_argv(
             image=image,
@@ -132,6 +175,7 @@ class DockerClient:
             mounts=mounts,
             network=network,
             additional_networks=additional_networks,
+            extra_hosts=extra_hosts,
             workdir=workdir,
             memory=memory,
             cpus=cpus,
@@ -195,11 +239,17 @@ class DockerClient:
                     timed_out=True,
                     duration_seconds=time.monotonic() - started,
                 )
-            return DockerRunResult(
+            result = DockerRunResult(
                 exit_code=proc.returncode,
                 timed_out=False,
                 duration_seconds=time.monotonic() - started,
             )
+            if detach and proc.returncode != 0:
+                stderr = (
+                    proc.stderr.decode("utf-8", errors="replace").strip() if proc.stderr else ""
+                )
+                raise DockerError(stderr or f"docker {' '.join(argv)} failed")
+            return result
 
     @contextmanager
     def _run_output_handles(
@@ -239,13 +289,16 @@ class DockerClient:
         cpus: float | None,
         pids_limit: int | None,
         detach: bool,
+        extra_hosts: Sequence[str] = (),
     ) -> list[str]:
         argv: list[str] = ["run", "--name", name]
         if detach:
             argv.append("--detach")
+        for host in extra_hosts:
+            argv.extend(["--add-host", host])
         argv.extend(["--network", "none" if network is None else network])
         for extra_network in additional_networks:
-            argv.extend(["--network", extra_network])
+            argv.extend(["--network", self._resolve_network_name(extra_network)])
         for mount in mounts:
             argv.extend(["-v", _mount_spec(mount)])
         if workdir is not None:

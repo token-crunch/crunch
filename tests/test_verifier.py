@@ -68,8 +68,9 @@ class FakeDockerClient(DockerClient):
         stdout_path: Path | None = None,
         stderr_path: Path | None = None,
         detach: bool = False,
+        extra_hosts: Sequence[str] = (),
     ) -> DockerRunResult:
-        del env, workdir, memory, cpus, pids_limit, detach, additional_networks
+        del env, workdir, memory, cpus, pids_limit, detach, additional_networks, extra_hosts
         self.runs.append(
             RecordedRun(
                 image=image,

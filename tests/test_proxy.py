@@ -45,7 +45,7 @@ def test_bad_domain_rejected() -> None:
 
 def test_tinyproxy_conf_rendering() -> None:
     assert render_tinyproxy_conf("/etc/crunch/filter") == (
-        "Port 8888\nFilterDefaultDeny Yes\nFilter /etc/crunch/filter\nConnectPort 443\n"
+        'Port 8888\nFilterDefaultDeny Yes\nFilter "/etc/crunch/filter"\nConnectPort 443\n'
     )
 
 
@@ -84,6 +84,10 @@ class ProxyFakeDocker(DockerClient):
         del name, network
         return "172.30.0.2"
 
+    def resolve_domain_ipv4(self, domain: str) -> str:
+        del domain
+        return "203.0.113.10"
+
     def run_container(
         self,
         image: str,
@@ -102,6 +106,7 @@ class ProxyFakeDocker(DockerClient):
         stdout_path: Path | None = None,
         stderr_path: Path | None = None,
         detach: bool = False,
+        extra_hosts: Sequence[str] = (),
     ) -> DockerRunResult:
         del (
             workdir,
@@ -111,6 +116,7 @@ class ProxyFakeDocker(DockerClient):
             timeout_seconds,
             stdout_path,
             stderr_path,
+            extra_hosts,
         )
         self.runs.append(
             RecordedRun(
@@ -148,8 +154,8 @@ def test_start_proxy_builds_and_wires(tmp_path: Path) -> None:
     assert len(docker.runs) == 1
     proxy_run = docker.runs[0]
     assert proxy_run.image == "crunch-proxy:1"
-    assert proxy_run.network == "crunch-net-abc123"
-    assert proxy_run.additional_networks == ("bridge",)
+    assert proxy_run.network == "bridge"
+    assert proxy_run.additional_networks == ("crunch-net-abc123",)
     assert proxy_run.detach is True
 
 
@@ -233,6 +239,7 @@ class RunnerProxyDocker(ProxyFakeDocker):
         stdout_path: Path | None = None,
         stderr_path: Path | None = None,
         detach: bool = False,
+        extra_hosts: Sequence[str] = (),
     ) -> DockerRunResult:
         result = super().run_container(
             image,
@@ -250,6 +257,7 @@ class RunnerProxyDocker(ProxyFakeDocker):
             stdout_path=stdout_path,
             stderr_path=stderr_path,
             detach=detach,
+            extra_hosts=extra_hosts,
         )
         if name.startswith("crunch-agent-"):
             self.agent_runs.append(self.runs[-1])
@@ -318,14 +326,21 @@ def test_runner_wires_proxy_env(tmp_path: Path) -> None:
     assert agent_run.network in docker.removed_networks
 
 
-def _curl_check_cmd(proxy_url: str, host: str) -> list[str]:
-    curl_install = "apk add --no-cache curl >/dev/null 2>&1"
+_EXAMPLE_IP = "93.184.216.34"
+_EGRESS_HOSTS = (
+    f"example.com:{_EXAMPLE_IP}",
+    f"notallowed.example:{_EXAMPLE_IP}",
+)
+
+
+def _proxy_http_check_cmd(proxy_url: str, host: str) -> list[str]:
+    proxy_host, proxy_port = proxy_url.removeprefix("http://").split(":", 1)
     return [
         "sh",
         "-c",
         (
-            f"{curl_install} && "
-            f"curl -s -o /dev/null -w '%{{http_code}}' -x {proxy_url} http://{host}"
+            f"printf 'GET http://{host}/ HTTP/1.0\r\nHost: {host}\r\n\r\n' | "
+            f"nc -w 10 {proxy_host} {proxy_port} | head -1 | awk '{{print $2}}'"
         ),
     ]
 
@@ -341,17 +356,19 @@ def test_egress_blocked(tmp_path: Path) -> None:
     try:
         allowed = docker.run_container(
             "alpine:3.20",
-            _curl_check_cmd(handle.proxy_url, "example.com"),
+            _proxy_http_check_cmd(handle.proxy_url, "example.com"),
             name="crunch-egress-allowed",
             network=handle.network,
+            extra_hosts=_EGRESS_HOSTS,
             timeout_seconds=120,
             stdout_path=allowed_out,
         )
         denied = docker.run_container(
             "alpine:3.20",
-            _curl_check_cmd(handle.proxy_url, "notallowed.example"),
+            _proxy_http_check_cmd(handle.proxy_url, "notallowed.example"),
             name="crunch-egress-denied",
             network=handle.network,
+            extra_hosts=_EGRESS_HOSTS,
             timeout_seconds=120,
             stdout_path=denied_out,
         )
@@ -361,16 +378,23 @@ def test_egress_blocked(tmp_path: Path) -> None:
                 "sh",
                 "-c",
                 (
-                    "apk add --no-cache curl >/dev/null 2>&1 && "
-                    "curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 http://example.com"
+                    "wget -q -O /dev/null -S --timeout=5 http://example.com/ 2>&1 | "
+                    "grep '  HTTP/' | tail -1 | awk '{print $2}' || true"
                 ),
             ],
             name="crunch-egress-direct",
             network=handle.network,
+            extra_hosts=_EGRESS_HOSTS,
             timeout_seconds=30,
             stdout_path=direct_out,
         )
     finally:
+        for name in (
+            "crunch-egress-allowed",
+            "crunch-egress-denied",
+            "crunch-egress-direct",
+        ):
+            docker.remove_container(name)
         stop_proxy(handle, docker)
 
     assert allowed.exit_code == 0

@@ -29,6 +29,7 @@ uv run crunch wave create wave-000-example
 cp -r examples/waves/wave-000-example/tasks .crunch/waves/wave-000-example/
 cp examples/waves/wave-000-example/wave.yaml .crunch/waves/wave-000-example/
 uv run crunch wave freeze wave-000-example
+uv run crunch run --wave wave-000-example --task echo-roundtrip --agent echo --model echo-1 --strategy none
 uv run crunch matrix run configs/matrix.example.yaml
 uv run crunch report --out reports --wave wave-000-example
 uv run crunch wave retire wave-000-example
@@ -41,6 +42,8 @@ Documented subcommands (each accepts `--help`):
 - `crunch db init`
 - `crunch wave create`
 - `crunch wave freeze`
+- `crunch run`
+- `crunch task validate`
 - `crunch matrix run`
 - `crunch report`
 - `crunch wave retire`
