@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"sess_test_01","cwd":"/workspace","tools":["Bash","Read"]}
+{"type":"assistant","session_id":"sess_test_01","message":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"I'll list the directory."},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls -la"}}]}}
+{"type":"user","session_id":"sess_test_01","message":{"id":"msg_2","type":"message","role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"README.md\nsrc\n"}]}}
+{"type":"assistant","session_id":"sess_test_01","message":{"id":"msg_3","type":"message","role":"assistant","content":[{"type":"text","text":"The repo has README.md and src."}]}}
+{"type":"result","subtype":"success","session_id":"sess_test_01","total_cost_usd":0.0042,"is_error":false,"duration_ms":5200,"num_turns":2,"result":"Done.","usage":{"input_tokens":1200,"output_tokens":350,"cache_read_tokens":800,"cache_write_tokens":100}}

@@ -1,0 +1,14 @@
+schema_version: 1
+name: claude-code
+kind: claude_code
+models:
+  - claude-sonnet-4-6
+  - claude-opus-4-8
+env_passthrough:
+  - ANTHROPIC_API_KEY
+api_endpoints:
+  - api.anthropic.com
+  - statsig.anthropic.com
+extra:
+  cli_version: "2.1.14"
+  permission_flag: "--dangerously-skip-permissions"

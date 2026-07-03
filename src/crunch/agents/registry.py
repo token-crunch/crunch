@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from crunch.agents.base import AgentAdapter, AgentConfig
+from crunch.agents.claude_code import ClaudeCodeAdapter
+from crunch.agents.codex_cli import CodexCliAdapter
 from crunch.agents.echo import EchoAdapter
+from crunch.agents.opencode import OpencodeAdapter
 from crunch.errors import UnknownAgentKindError
 
 ADAPTERS: dict[str, type[AgentAdapter]] = {
     EchoAdapter.kind: EchoAdapter,
+    ClaudeCodeAdapter.kind: ClaudeCodeAdapter,
+    CodexCliAdapter.kind: CodexCliAdapter,
+    OpencodeAdapter.kind: OpencodeAdapter,
 }
 
 
