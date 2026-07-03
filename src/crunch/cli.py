@@ -31,6 +31,7 @@ from crunch.matrix import (
 )
 from crunch.models import ContextStrategy, RunKey, RunRecord, RunStatus, WaveStatus
 from crunch.pricing import load_pricing
+from crunch.report.charts import render_all_charts
 from crunch.report.tables import aggregate, per_task_rows, render_markdown
 from crunch.runner import RunRequest, execute_run
 from crunch.store import ResultsStore
@@ -381,8 +382,10 @@ def report_command(
             strategies=strategy_filter,
         )
     out.mkdir(parents=True, exist_ok=True)
-    markdown = render_markdown(aggregate(records), per_task_rows(records), hygiene)
+    cell_aggregates = aggregate(records)
+    markdown = render_markdown(cell_aggregates, per_task_rows(records), hygiene)
     (out / "report.md").write_text(markdown, encoding="utf-8")
+    render_all_charts(cell_aggregates, out)
 
 
 @wave_app.command("retire")
