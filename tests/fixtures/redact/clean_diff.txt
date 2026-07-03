@@ -1,0 +1,16 @@
+diff --git a/src/cache.py b/src/cache.py
+index 1111111..2222222 100644
+--- a/src/cache.py
++++ b/src/cache.py
+@@ -10,7 +10,7 @@ class LRUCache:
+     def evict(self) -> None:
+-        if len(self._items) > self.capacity:
++        if len(self._items) >= self.capacity:
+             oldest = next(iter(self._items))
+             del self._items[oldest]
+
+# Authorization header placeholder in docs (not a real token)
+Authorization: Bearer placeholder
+
+def helper(value: str) -> str:
+    return value.strip()
