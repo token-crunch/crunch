@@ -35,10 +35,7 @@ PRICING = Path(__file__).parent.parent / "configs" / "pricing.yaml"
 
 def test_filter_file_rendering() -> None:
     rendered = render_filter_file(["api.anthropic.com", "statsig.anthropic.com"])
-    assert rendered == (
-        "^api\\.anthropic\\.com$\n"
-        "^statsig\\.anthropic\\.com$\n"
-    )
+    assert rendered == ("^api\\.anthropic\\.com$\n^statsig\\.anthropic\\.com$\n")
 
 
 def test_bad_domain_rejected() -> None:
@@ -48,10 +45,7 @@ def test_bad_domain_rejected() -> None:
 
 def test_tinyproxy_conf_rendering() -> None:
     assert render_tinyproxy_conf("/etc/crunch/filter") == (
-        "Port 8888\n"
-        "FilterDefaultDeny Yes\n"
-        "Filter /etc/crunch/filter\n"
-        "ConnectPort 443\n"
+        "Port 8888\nFilterDefaultDeny Yes\nFilter /etc/crunch/filter\nConnectPort 443\n"
     )
 
 
@@ -161,7 +155,9 @@ def test_start_proxy_builds_and_wires(tmp_path: Path) -> None:
 
 def test_stop_proxy_idempotent() -> None:
     docker = ProxyFakeDocker()
-    handle = ProxyHandle(network="crunch-net-x", container="crunch-proxy-x", proxy_url="http://1.2.3.4:8888")
+    handle = ProxyHandle(
+        network="crunch-net-x", container="crunch-proxy-x", proxy_url="http://1.2.3.4:8888"
+    )
     stop_proxy(handle, docker)
     stop_proxy(handle, docker)
     assert docker.removed_containers == ["crunch-proxy-x", "crunch-proxy-x"]
@@ -293,10 +289,9 @@ def test_runner_wires_proxy_env(tmp_path: Path) -> None:
     docker = RunnerProxyDocker()
 
     with (
-        patch("crunch.runner.workspace_mod.materialize_workspace"),
-        patch("crunch.runner.inject_context"),
+        patch("crunch.runner_agent.inject_context"),
         patch(
-            "crunch.runner.run_verifier",
+            "crunch.runner_record.run_verifier",
             return_value=VerifierResult(passed=True, score=1.0, flaky=False, exit_code=0),
         ),
     ):
@@ -323,6 +318,18 @@ def test_runner_wires_proxy_env(tmp_path: Path) -> None:
     assert agent_run.network in docker.removed_networks
 
 
+def _curl_check_cmd(proxy_url: str, host: str) -> list[str]:
+    curl_install = "apk add --no-cache curl >/dev/null 2>&1"
+    return [
+        "sh",
+        "-c",
+        (
+            f"{curl_install} && "
+            f"curl -s -o /dev/null -w '%{{http_code}}' -x {proxy_url} http://{host}"
+        ),
+    ]
+
+
 @pytest.mark.docker
 def test_egress_blocked(tmp_path: Path) -> None:
     docker = DockerClient()
@@ -331,19 +338,10 @@ def test_egress_blocked(tmp_path: Path) -> None:
     allowed_out = tmp_path / "allowed.out"
     denied_out = tmp_path / "denied.out"
     direct_out = tmp_path / "direct.out"
-    curl_install = "apk add --no-cache curl >/dev/null 2>&1"
     try:
         allowed = docker.run_container(
             "alpine:3.20",
-            [
-                "sh",
-                "-c",
-                (
-                    f"{curl_install} && "
-                    f"curl -s -o /dev/null -w '%{{http_code}}' -x {handle.proxy_url} "
-                    "http://example.com"
-                ),
-            ],
+            _curl_check_cmd(handle.proxy_url, "example.com"),
             name="crunch-egress-allowed",
             network=handle.network,
             timeout_seconds=120,
@@ -351,15 +349,7 @@ def test_egress_blocked(tmp_path: Path) -> None:
         )
         denied = docker.run_container(
             "alpine:3.20",
-            [
-                "sh",
-                "-c",
-                (
-                    f"{curl_install} && "
-                    f"curl -s -o /dev/null -w '%{{http_code}}' -x {handle.proxy_url} "
-                    "http://notallowed.example"
-                ),
-            ],
+            _curl_check_cmd(handle.proxy_url, "notallowed.example"),
             name="crunch-egress-denied",
             network=handle.network,
             timeout_seconds=120,
@@ -371,7 +361,7 @@ def test_egress_blocked(tmp_path: Path) -> None:
                 "sh",
                 "-c",
                 (
-                    f"{curl_install} && "
+                    "apk add --no-cache curl >/dev/null 2>&1 && "
                     "curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 http://example.com"
                 ),
             ],

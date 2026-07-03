@@ -35,12 +35,7 @@ def render_filter_file(allowed_domains: Sequence[str]) -> str:
 
 def render_tinyproxy_conf(filter_path: str) -> str:
     """Render tinyproxy configuration for the crunch sidecar."""
-    return (
-        "Port 8888\n"
-        "FilterDefaultDeny Yes\n"
-        f"Filter {filter_path}\n"
-        "ConnectPort 443\n"
-    )
+    return f"Port 8888\nFilterDefaultDeny Yes\nFilter {filter_path}\nConnectPort 443\n"
 
 
 def _proxy_image_context() -> tuple[Path, Path]:

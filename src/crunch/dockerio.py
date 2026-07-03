@@ -71,6 +71,13 @@ class DockerClient:
     def remove_network(self, name: str) -> None:
         self._run(["network", "rm", name], check=False)
 
+    def container_logs(self, name: str) -> str:
+        """Return accumulated stdout/stderr from a container."""
+        result = self._run(["logs", name], check=False)
+        if result.returncode != 0:
+            return ""
+        return result.stdout.decode("utf-8", errors="replace")
+
     def container_running(self, name: str) -> bool:
         result = self._run(
             ["inspect", "-f", "{{.State.Running}}", name],
@@ -167,7 +174,7 @@ class DockerClient:
         stderr_path: Path | None,
     ) -> DockerRunResult:
         started = time.monotonic()
-        with self._run_output_handles(stdout_path, stderr_path) as handles:
+        with self._run_output_handles(stdout_path, stderr_path, detach=detach) as handles:
             stdout_handle, stderr_handle = handles
             try:
                 proc = subprocess.run(  # noqa: S603  # argv built from validated config; shell=False always
@@ -192,14 +199,20 @@ class DockerClient:
 
     @contextmanager
     def _run_output_handles(
-        self, stdout_path: Path | None, stderr_path: Path | None
+        self,
+        stdout_path: Path | None,
+        stderr_path: Path | None,
+        *,
+        detach: bool,
     ) -> Generator[tuple[int | IO[Any], int | IO[Any]], None, None]:
-        stdout_handle: int | IO[Any] = (
-            stdout_path.open("wb") if stdout_path is not None else subprocess.DEVNULL
-        )
-        stderr_handle: int | IO[Any] = (
-            stderr_path.open("wb") if stderr_path is not None else subprocess.DEVNULL
-        )
+        if stdout_path is not None and not detach:
+            stdout_handle: int | IO[Any] = stdout_path.open("wb")
+        else:
+            stdout_handle = subprocess.DEVNULL
+        if stderr_path is not None and not detach:
+            stderr_handle: int | IO[Any] = stderr_path.open("wb")
+        else:
+            stderr_handle = subprocess.DEVNULL
         try:
             yield stdout_handle, stderr_handle
         finally:

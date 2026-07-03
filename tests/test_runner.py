@@ -20,14 +20,8 @@ from crunch.agents.base import AgentAdapter, load_agent_config
 from crunch.config import HarnessConfig
 from crunch.dockerio import DockerClient, DockerRunResult, Mount
 from crunch.errors import DockerError, WaveStateError
-from crunch.models import ContextStrategy, FailureDetail, RunKey, RunStatus, WaveStatus
-from crunch.runner import (
-    RunRequest,
-    classify_failure,
-    execute_attempt,
-    execute_run,
-    run_dir_for,
-)
+from crunch.models import ContextStrategy, RunKey, RunStatus, WaveStatus
+from crunch.runner import RunRequest, execute_attempt, execute_run, run_dir_for
 from crunch.store import ResultsStore
 from crunch.taskspec import Task, load_task
 from crunch.verifier import VerifierResult
@@ -131,8 +125,9 @@ class FakeDockerClient(DockerClient):
         if stderr_path is not None:
             stderr_path.parent.mkdir(parents=True, exist_ok=True)
             stderr_path.write_bytes(b"")
+        exit_code = -1 if self._agent_timed_out else self._agent_exit
         return DockerRunResult(
-            exit_code=-1 if self._agent_timed_out else self._agent_exit,
+            exit_code=exit_code,
             timed_out=self._agent_timed_out,
             duration_seconds=1.5,
         )
@@ -174,7 +169,7 @@ class RecordingStore:
         self.flagged.append((wave_id, task_id, reason))
 
 
-def _harness_config(tmp_path: Path) -> HarnessConfig:
+def harness_config(tmp_path: Path) -> HarnessConfig:
     return HarnessConfig(
         waves_dir=tmp_path / "waves",
         runs_dir=tmp_path / "runs",
@@ -192,7 +187,7 @@ def _harness_config(tmp_path: Path) -> HarnessConfig:
     )
 
 
-def _frozen_example_wave(tmp_path: Path) -> Path:
+def frozen_example_wave(tmp_path: Path) -> Path:
     wave_dir = tmp_path / "waves" / "wave-000-example"
     shutil.copytree(EXAMPLE_WAVE, wave_dir)
     store = ResultsStore(tmp_path / "results.db")
@@ -204,7 +199,7 @@ def _frozen_example_wave(tmp_path: Path) -> Path:
     return wave_dir
 
 
-def _run_request(wave_dir: Path) -> RunRequest:
+def run_request(wave_dir: Path) -> RunRequest:
     task = load_task(wave_dir / "tasks" / "echo-roundtrip")
     agent_config = load_agent_config(ECHO_CONFIG)
     return RunRequest(
@@ -327,9 +322,9 @@ def test_run_dir_layout(tmp_path: Path) -> None:
 
 
 def test_orchestration_order(tmp_path: Path) -> None:
-    _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
-    request = _run_request(cfg.waves_dir / "wave-000-example")
+    frozen_example_wave(tmp_path)
+    cfg = harness_config(tmp_path)
+    request = run_request(cfg.waves_dir / "wave-000-example")
     order: list[str] = []
 
     class OrderStore(RecordingStore):
@@ -346,9 +341,9 @@ def test_orchestration_order(tmp_path: Path) -> None:
     verifier = partial(_verifier_recording, order)
 
     with (
-        patch("crunch.runner.workspace_mod.materialize_workspace", side_effect=materialize),
-        patch("crunch.runner.inject_context", side_effect=inject),
-        patch("crunch.runner.run_verifier", side_effect=verifier),
+        patch("crunch.runner_agent.materialize_workspace", side_effect=materialize),
+        patch("crunch.runner_agent.inject_context", side_effect=inject),
+        patch("crunch.runner_record.run_verifier", side_effect=verifier),
     ):
         execute_attempt(
             request,
@@ -367,19 +362,19 @@ def test_orchestration_order(tmp_path: Path) -> None:
 
 
 def test_teardown_on_agent_error(tmp_path: Path) -> None:
-    _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
-    request = _run_request(cfg.waves_dir / "wave-000-example")
+    frozen_example_wave(tmp_path)
+    cfg = harness_config(tmp_path)
+    request = run_request(cfg.waves_dir / "wave-000-example")
     store = RecordingStore()
     docker = FakeDockerClient()
     docker.run_container_raises = DockerError("agent container failed")
 
     with (
         patch(
-            "crunch.runner.workspace_mod.materialize_workspace",
+            "crunch.runner_agent.materialize_workspace",
             side_effect=workspace_mod.materialize_workspace,
         ),
-        patch("crunch.runner.inject_context"),
+        patch("crunch.runner_agent.inject_context"),
         pytest.raises(DockerError, match="agent container failed"),
     ):
         execute_attempt(
@@ -396,13 +391,13 @@ def test_teardown_on_agent_error(tmp_path: Path) -> None:
 
 
 def test_unfrozen_wave_refused(tmp_path: Path) -> None:
-    cfg = _harness_config(tmp_path)
+    cfg = harness_config(tmp_path)
     wave_dir = cfg.waves_dir / "wave-draft"
     shutil.copytree(EXAMPLE_WAVE, wave_dir)
     store = ResultsStore(cfg.db_path)
     store.init_schema()
     store.insert_wave("wave-000-example")
-    request = _run_request(wave_dir)
+    request = run_request(wave_dir)
 
     with pytest.raises(WaveStateError, match="not frozen"):
         execute_attempt(request, "wave-000-example", 1, cfg, store, FakeDockerClient())
@@ -410,11 +405,11 @@ def test_unfrozen_wave_refused(tmp_path: Path) -> None:
 
 
 def test_freeze_mismatch_refused(tmp_path: Path) -> None:
-    wave_dir = _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
+    wave_dir = frozen_example_wave(tmp_path)
+    cfg = harness_config(tmp_path)
     store = ResultsStore(cfg.db_path)
     store.init_schema()
-    request = _run_request(wave_dir)
+    request = run_request(wave_dir)
 
     verify_sh = wave_dir / "tasks" / "echo-roundtrip" / "verifier" / "verify.sh"
     data = bytearray(verify_sh.read_bytes())
@@ -429,11 +424,11 @@ def test_freeze_mismatch_refused(tmp_path: Path) -> None:
 
 @pytest.mark.docker
 def test_e2e_echo_pass(tmp_path: Path) -> None:
-    wave_dir = _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
+    wave_dir = frozen_example_wave(tmp_path)
+    cfg = harness_config(tmp_path)
     store = ResultsStore(cfg.db_path)
     store.init_schema()
-    request = _run_request(wave_dir)
+    request = run_request(wave_dir)
     docker = DockerClient()
 
     record = execute_run(
@@ -485,158 +480,3 @@ def test_e2e_echo_pass(tmp_path: Path) -> None:
     assert len(rows) == 1
     assert rows[0].run_id == record.run_id
     store.close()
-
-
-@pytest.mark.parametrize(
-    ("timed_out", "exit_code", "parseable", "stderr", "expected"),
-    [
-        (True, -1, False, "", (RunStatus.FAILED, FailureDetail.TIMEOUT)),
-        (False, 1, True, "", (RunStatus.FAILED, FailureDetail.AGENT_CRASH)),
-        (False, 1, False, "", (RunStatus.INFRA_ERROR, FailureDetail.AGENT_CRASH)),
-        (False, 1, False, "HTTP 502 bad gateway", (RunStatus.INFRA_ERROR, FailureDetail.API_ERROR)),
-        (False, 1, False, "rate limit exceeded", (RunStatus.INFRA_ERROR, FailureDetail.API_ERROR)),
-        (False, 1, False, "connection reset", (RunStatus.INFRA_ERROR, FailureDetail.API_ERROR)),
-        (False, 0, True, "", (RunStatus.PASSED, None)),
-    ],
-)
-def test_classify_failure_matrix(
-    timed_out: bool,
-    exit_code: int,
-    parseable: bool,
-    stderr: str,
-    expected: tuple[RunStatus, FailureDetail | None],
-) -> None:
-    result = DockerRunResult(exit_code=exit_code, timed_out=timed_out, duration_seconds=1.0)
-    assert classify_failure(result, parseable, stderr) == expected
-
-
-def test_verifier_pass_wins_over_timeout(tmp_path: Path) -> None:
-    _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
-    request = _run_request(cfg.waves_dir / "wave-000-example")
-    store = RecordingStore()
-    docker = FakeDockerClient()
-    timed_result = (
-        DockerRunResult(exit_code=-1, timed_out=True, duration_seconds=1.0),
-        None,
-        True,
-    )
-
-    with (
-        patch("crunch.runner.workspace_mod.materialize_workspace"),
-        patch("crunch.runner.inject_context"),
-        patch("crunch.runner._invoke_agent_container", return_value=timed_result),
-        patch(
-            "crunch.runner.run_verifier",
-            return_value=VerifierResult(passed=True, score=1.0, flaky=False, exit_code=0),
-        ),
-    ):
-        record = execute_attempt(
-            request,
-            "wave-000-example",
-            1,
-            cfg,
-            cast(ResultsStore, store),
-            docker,
-        )
-
-    assert record.status == RunStatus.PASSED
-    assert record.failure_detail is None
-
-
-def test_retry_records_all_attempts(tmp_path: Path) -> None:
-    _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
-    request = _run_request(cfg.waves_dir / "wave-000-example")
-    store = RecordingStore()
-    docker = FakeDockerClient()
-    sleeps: list[float] = []
-    failures = {"count": 0}
-    original_run = FakeDockerClient.run_container
-
-    def flaky_run(self: FakeDockerClient, *args: object, **kwargs: object) -> DockerRunResult:
-        failures["count"] += 1
-        if failures["count"] <= 2:
-            raise DockerError("transient docker failure")
-        return original_run(self, *args, **kwargs)  # type: ignore[arg-type]
-
-    docker.run_container = flaky_run.__get__(docker, FakeDockerClient)  # type: ignore[method-assign]
-
-    with (
-        patch("crunch.runner.workspace_mod.materialize_workspace"),
-        patch("crunch.runner.inject_context"),
-        patch(
-            "crunch.runner.run_verifier",
-            return_value=VerifierResult(passed=True, score=1.0, flaky=False, exit_code=0),
-        ),
-    ):
-        record = execute_run(
-            request,
-            "wave-000-example",
-            cfg,
-            cast(ResultsStore, store),
-            docker,
-            sleep=sleeps.append,
-        )
-
-    assert len(store.inserted) == 3
-    statuses = [getattr(row, "status") for row in store.inserted]
-    assert statuses[:2] == [RunStatus.INFRA_ERROR, RunStatus.INFRA_ERROR]
-    assert record.status == RunStatus.PASSED
-    assert sleeps == [30.0, 60.0]
-
-
-def test_exhausted_retries_returns_infra_error(tmp_path: Path) -> None:
-    _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
-    request = _run_request(cfg.waves_dir / "wave-000-example")
-    store = RecordingStore()
-    docker = FakeDockerClient()
-    docker.run_container_raises = DockerError("persistent failure")
-
-    with (
-        patch("crunch.runner.workspace_mod.materialize_workspace"),
-        patch("crunch.runner.inject_context"),
-    ):
-        record = execute_run(
-            request,
-            "wave-000-example",
-            cfg,
-            cast(ResultsStore, store),
-            docker,
-            sleep=lambda _: None,
-        )
-
-    assert record.status == RunStatus.INFRA_ERROR
-    assert len(store.inserted) == 3
-
-
-def test_flake_flags_task(tmp_path: Path) -> None:
-    _frozen_example_wave(tmp_path)
-    cfg = _harness_config(tmp_path)
-    request = _run_request(cfg.waves_dir / "wave-000-example")
-    store = RecordingStore()
-    docker = FakeDockerClient()
-
-    with (
-        patch("crunch.runner.workspace_mod.materialize_workspace"),
-        patch("crunch.runner.inject_context"),
-        patch(
-            "crunch.runner.run_verifier",
-            return_value=VerifierResult(passed=False, score=0.0, flaky=True, exit_code=1),
-        ),
-    ):
-        record = execute_attempt(
-            request,
-            "wave-000-example",
-            1,
-            cfg,
-            cast(ResultsStore, store),
-            docker,
-        )
-
-    assert record.status == RunStatus.NEEDS_REVIEW
-    assert record.failure_detail == FailureDetail.VERIFIER_FLAKE
-    assert store.flagged
-    assert store.flagged[0][0] == "wave-000-example"
-    assert store.flagged[0][1] == "echo-roundtrip"

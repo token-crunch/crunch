@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import cast
 
 from crunch.models import EventKind, FailureDetail, RunLimits, TranscriptEvent
 
@@ -34,7 +35,8 @@ class LimitWatcher:
 
         usage = event.raw.get("usage")
         if isinstance(usage, Mapping):
-            usage_cost = usage.get("cost_usd")
+            usage_map = cast(Mapping[str, object], usage)
+            usage_cost = usage_map.get("cost_usd")
             if isinstance(usage_cost, (int, float)):
                 self._cumulative_cost_usd = float(usage_cost)
                 if self._cumulative_cost_usd > self._limits.budget_usd:

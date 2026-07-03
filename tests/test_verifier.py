@@ -59,6 +59,7 @@ class FakeDockerClient(DockerClient):
         mounts: Sequence[Mount] = (),
         env: Mapping[str, str] | None = None,
         network: str | None = None,
+        additional_networks: Sequence[str] = (),
         workdir: str | None = None,
         memory: str | None = None,
         cpus: float | None = None,
@@ -68,7 +69,7 @@ class FakeDockerClient(DockerClient):
         stderr_path: Path | None = None,
         detach: bool = False,
     ) -> DockerRunResult:
-        del env, workdir, memory, cpus, pids_limit, detach
+        del env, workdir, memory, cpus, pids_limit, detach, additional_networks
         self.runs.append(
             RecordedRun(
                 image=image,
