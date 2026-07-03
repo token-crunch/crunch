@@ -1,0 +1,11 @@
+.venv/
+runs/
+reports/
+results.db
+__pycache__/
+dist/
+*.egg-info/
+.coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

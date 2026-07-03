@@ -1,0 +1,39 @@
+# pyscn structural-quality configuration. Pinned tool version: pyscn==1.25.0 (dev dep).
+# Split (see GUARDRAILS.md §6): pre-commit runs `pyscn check --select deadcode,deps
+# --max-cycles 0 src` (fast); CI runs the full `pyscn check src` including clone
+# detection, which is too slow for every commit.
+# All thresholds live HERE, not in prose.
+
+[analysis]
+include = ["src/**/*.py"]
+exclude = ["tests/**", ".venv/**", "examples/**"]
+
+[complexity]
+enabled = true
+# Backstop only — ruff C901 (max 10) is the primary complexity gate. pyscn low/medium
+# bands are set so anything ruff would reject also degrades the pyscn health check.
+low_threshold = 9
+medium_threshold = 10
+
+[dead_code]
+enabled = true
+min_severity = "warning"     # CFG-unreachable code at warning or above fails the gate
+show_context = true
+context_lines = 2
+ignore_patterns = ["__all__"]
+
+[clones]
+enabled = true
+# Fail on Type 1 (identical) and Type 2 (renamed) clones: those are exactly the
+# near-verbatim duplicates at or above this similarity. Type 3/4 (modified/semantic)
+# fall below it and are review material, not gate failures.
+similarity_threshold = 0.95
+min_lines = 8                # ignore trivially small fragments
+min_nodes = 20
+
+[clones.grouping]
+mode = "connected"
+threshold = 0.95
+
+[output]
+directory = "reports/pyscn"  # gitignored; HTML/JSON artifacts land here in CI

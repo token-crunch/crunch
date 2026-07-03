@@ -1,0 +1,48 @@
+# ruff configuration (lint + format) for the crunch harness.
+# Pinned tool version: ruff==0.15.20 (pyproject.toml + pre-commit mirror rev must match).
+# ruff replaces black/isort/flake8/bandit/radon here — do NOT add those tools.
+
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = ["tests/fixtures"]
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes — includes F401 unused imports, F841 unused variables
+    "I",    # isort import ordering
+    "N",    # pep8-naming
+    "UP",   # pyupgrade (3.12 idioms)
+    "B",    # flake8-bugbear
+    "A",    # flake8-builtins (no shadowing)
+    "C4",   # flake8-comprehensions
+    "C90",  # mccabe complexity (C901)
+    "S",    # flake8-bandit — FULL security ruleset (per-line, justified ignores only)
+    "SIM",  # flake8-simplify
+    "ARG",  # unused function arguments
+    "PTH",  # pathlib over os.path
+    "RET",  # return-statement hygiene
+    "RUF",  # ruff-specific rules
+]
+# No blanket ignores. Security rules (S) for intentional subprocess/Docker usage must be
+# suppressed per line with the exact code and a trailing justification comment, e.g.:
+#   subprocess.run(argv, ...)  # noqa: S603  # argv is built from validated config, never shell=True
+# scripts/hooks/check_suppressions.py rejects any bare or unjustified noqa.
+ignore = []
+
+[lint.mccabe]
+max-complexity = 10   # C901: hard ceiling, no exceptions
+
+[lint.per-file-ignores]
+# Tests may use `assert` (that is what pytest is for). Everything else stays on.
+"tests/**" = ["S101"]
+
+[lint.isort]
+known-first-party = ["crunch"]
+
+[format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true

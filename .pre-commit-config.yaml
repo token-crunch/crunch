@@ -1,0 +1,90 @@
+# Pre-commit wiring for the crunch harness. See GUARDRAILS.md for policy and the
+# pre-commit vs. CI split. All local hooks run through `uv run` so versions come from
+# uv.lock; external mirror revs are pinned to the same versions as pyproject.toml.
+minimum_pre_commit_version: "4.0.0"
+default_language_version:
+  python: python3.12
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: end-of-file-fixer
+        exclude: '^tests/fixtures/'
+      - id: trailing-whitespace
+        exclude: '^tests/fixtures/'
+      - id: check-merge-conflict
+      - id: check-yaml
+        exclude: '^examples/'
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.20              # MUST equal the ruff pin in pyproject.toml
+    hooks:
+      - id: ruff-check          # pure gate: no --fix, so feedback is deterministic
+      - id: ruff-format
+        args: [--check]         # gate only; run `uv run ruff format` to fix
+
+  - repo: local
+    hooks:
+      - id: basedpyright
+        name: basedpyright (strict)
+        entry: uv run basedpyright
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: pyscn-fast
+        name: pyscn deadcode + circular imports
+        # Clone detection is CI-only (too slow for every commit) — see GUARDRAILS.md §6.
+        entry: uv run pyscn check --select deadcode,deps --max-cycles 0 src
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: pytest-coverage
+        name: pytest (non-docker) with coverage gate
+        entry: uv run pytest -m "not docker" -q --cov=src/crunch --cov-fail-under=80
+        language: system
+        types_or: [python, toml, yaml]
+        pass_filenames: false
+
+      - id: forbidden-patterns
+        name: no deferred-work markers, stray print, bare except, time.sleep
+        entry: uv run python scripts/hooks/check_forbidden_patterns.py
+        language: system
+        types_or: [python, shell, yaml, toml]
+
+      - id: file-limits
+        name: file <= 500 lines, functions <= 60 lines
+        entry: uv run python scripts/hooks/check_file_limits.py
+        language: system
+        types: [text]
+        exclude: '^(uv\.lock|tests/fixtures/.*|.*\.md)$'
+
+      - id: layout
+        name: files only inside the SPEC §4 layout
+        entry: uv run python scripts/hooks/check_layout.py
+        language: system
+        # no types filter: binary files (e.g. example-wave tarballs) must also be
+        # confined to the SPEC §4 layout
+
+      - id: secrets
+        name: block API-key patterns
+        entry: uv run python scripts/hooks/check_secrets.py
+        language: system
+        types: [text]
+
+      - id: suppressions
+        name: ignore/noqa need rule name + justification
+        entry: uv run python scripts/hooks/check_suppressions.py
+        language: system
+        types: [python]
+
+      - id: commit-msg-convention
+        name: conventional commit + task ID
+        entry: uv run python scripts/hooks/check_commit_msg.py
+        language: system
+        stages: [commit-msg]

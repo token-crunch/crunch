@@ -1,0 +1,35 @@
+# CI pipeline: everything pre-commit runs, PLUS the checks documented as CI-only in
+# GUARDRAILS.md §6 (full pyscn including clone detection, docker-marked tests).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-groups
+      - name: pre-commit (all hooks, all files)
+        run: uv run pre-commit run --all-files --hook-stage pre-commit
+      - name: pyscn full check (includes Type 1-2 clone detection)
+        run: uv run pyscn check src
+      - name: unit tests with coverage gate
+        run: uv run pytest -m "not docker" -q --cov=src/crunch --cov-fail-under=80
+
+  docker-tests:
+    runs-on: ubuntu-latest   # docker daemon available on the hosted runner
+    needs: gates
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-groups
+      - name: docker-marked integration tests (echo agent end-to-end)
+        run: uv run pytest -m docker -q
