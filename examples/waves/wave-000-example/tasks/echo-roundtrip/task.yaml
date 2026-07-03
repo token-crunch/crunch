@@ -1,0 +1,20 @@
+schema_version: 1
+task_id: echo-roundtrip
+title: "Echo roundtrip example task"
+repo:
+  tarball: repo.tar.gz
+  tarball_sha256: "bc581982dfc6b1141e13777c4bcf1ad7afc341aa8d07cb850934ab19f10d349d"
+prompt_file: prompt.md
+environment:
+  dockerfile: environment/Dockerfile
+verifier:
+  entrypoint: verifier/verify.sh
+  timeout_seconds: 300
+  partial_credit: false
+limits:
+  wall_clock_seconds: 300
+  max_turns: 5
+  budget_usd: 0.10
+context:
+  agents_md: context/AGENTS.md
+tags: [example, echo]

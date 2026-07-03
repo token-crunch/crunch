@@ -1,0 +1,7 @@
+schema_version: 1
+models:
+  echo-1:
+    input_per_mtok: 0.0
+    output_per_mtok: 0.0
+    cache_read_per_mtok: 0.0
+    cache_write_per_mtok: 0.0
