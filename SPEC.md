@@ -153,7 +153,11 @@ token-crunch/                        # public harness repo root
 ├── TASKS.md                         # implementation backlog
 ├── ACCEPTANCE.md                    # LLM-judge rubrics
 ├── GUARDRAILS.md                    # quality-gate documentation
+├── IMPROVEMENTS.md                  # post-v1 improvement suggestions (source of specs/)
 ├── README.md                        # user-facing quickstart
+├── specs/                           # self-contained post-v1 improvement specs (S01..S10)
+│   ├── README.md                    # spec index, conflict matrix, merge order
+│   └── S*.md                        # one spec per improvement
 ├── pyproject.toml                   # project metadata, deps, tool config (pytest, basedpyright)
 ├── uv.lock                          # pinned dependency lockfile (committed)
 ├── .python-version                  # "3.12" for uv

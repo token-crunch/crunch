@@ -4,6 +4,11 @@ Ten concrete improvements for the `crunch` benchmark harness, grounded in the
 current code. Each item notes the motivation and where in the codebase it
 applies.
 
+> Each suggestion has been expanded into a self-contained, independently
+> implementable specification under [`specs/`](specs/README.md) (S01–S10),
+> including binding interfaces, exact tasks, tests, and a merge-order /
+> conflict matrix for parallel implementation.
+
 ## 1. Run matrix cells concurrently
 
 `run_matrix` executes cells one at a time (`for cell in cells:` in
